@@ -65,6 +65,8 @@ type Core struct {
 
 	watch *watcher
 
+	servicesMu sync.Mutex
+
 	updateMu sync.Mutex
 	update   *version.Release
 }

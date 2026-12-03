@@ -142,6 +142,7 @@ type Manager struct {
 	Port     int
 	Handler  http.Handler
 	Fixed    []string // explicit listen addresses (overrides detection)
+	Off      bool     // listen nowhere
 	TLS      func() *tls.Config
 	Log      *slog.Logger
 	mu       sync.Mutex
@@ -151,6 +152,9 @@ type Manager struct {
 
 func (m *Manager) desired() map[string]bool {
 	want := map[string]bool{}
+	if m.Off {
+		return want
+	}
 	if len(m.Fixed) > 0 {
 		for _, a := range m.Fixed {
 			want[a] = true
@@ -230,12 +234,21 @@ func (m *Manager) Addrs() []string {
 // Restart closes all listeners and starts them again (after a port or HTTPS change).
 func (m *Manager) Restart(port int, fixed []string) {
 	m.mu.Lock()
+	off := m.Off
+	m.mu.Unlock()
+	m.Reconfigure(port, fixed, off)
+}
+
+// Reconfigure is Restart that can also turn listening off or on.
+func (m *Manager) Reconfigure(port int, fixed []string, off bool) {
+	m.mu.Lock()
 	for addr, srv := range m.servers {
 		srv.Close()
 		delete(m.servers, addr)
 	}
 	m.Port = port
 	m.Fixed = fixed
+	m.Off = off
 	m.mu.Unlock()
 	m.Refresh()
 }

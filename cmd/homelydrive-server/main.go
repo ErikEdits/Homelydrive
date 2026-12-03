@@ -217,6 +217,27 @@ func serve(ctx context.Context, dataDir string) error {
 		},
 	}
 	srv.Listeners = mgr
+	services := &tailnet.Manager{
+		Port:    conf.ServicesPort,
+		Handler: srv.ServicesHandler(),
+		Fixed:   api.ServicesListen(conf),
+		Off:     conf.ServicesOff,
+		Log:     log,
+	}
+	srv.Services = services
+	go services.Run(ctx)
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				srv.S3.Cleanup()
+			}
+		}
+	}()
 	if len(conf.ListenAddrs) == 0 && len(tailnet.LocalIPs()) == 0 {
 		log.Warn("no Tailscale address found yet - is Tailscale installed and connected? Only localhost is available until it is.")
 	}

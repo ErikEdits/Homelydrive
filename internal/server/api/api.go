@@ -19,7 +19,9 @@ import (
 	"github.com/erikedits/homelydrive/internal/server/config"
 	"github.com/erikedits/homelydrive/internal/server/core"
 	"github.com/erikedits/homelydrive/internal/server/logbuf"
+	"github.com/erikedits/homelydrive/internal/server/s3"
 	"github.com/erikedits/homelydrive/internal/server/tailnet"
+	"github.com/erikedits/homelydrive/internal/server/webdavfs"
 	"github.com/erikedits/homelydrive/internal/version"
 )
 
@@ -33,7 +35,12 @@ type Server struct {
 	Listeners *tailnet.Manager
 	Cert      *tailnet.CertManager
 	Started   time.Time
-	DAV       http.Handler
+	DAV       *webdavfs.Handler
+
+	// Services listens on the services port (see services.go).
+	Services *tailnet.Manager
+	S3       *s3.Handler
+	fails    failLimiter
 }
 
 const (
@@ -164,6 +171,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/spaces", s.admin(s.handleAdminCreateSpace))
 	mux.HandleFunc("PUT /api/v1/admin/spaces/{id}", s.admin(s.handleAdminUpdateSpace))
 	mux.HandleFunc("DELETE /api/v1/admin/spaces/{id}", s.admin(s.handleAdminDeleteSpace))
+	mux.HandleFunc("GET /api/v1/admin/services", s.admin(s.handleAdminServices))
+	mux.HandleFunc("POST /api/v1/admin/services", s.admin(s.handleAdminCreateService))
+	mux.HandleFunc("PUT /api/v1/admin/services/settings", s.admin(s.handleAdminServiceSettings))
+	mux.HandleFunc("PUT /api/v1/admin/services/{id}", s.admin(s.handleAdminUpdateService))
+	mux.HandleFunc("POST /api/v1/admin/services/{id}/renew", s.admin(s.handleAdminRenewService))
+	mux.HandleFunc("DELETE /api/v1/admin/services/{id}", s.admin(s.handleAdminDeleteService))
 	mux.HandleFunc("GET /api/v1/admin/locations", s.admin(s.handleAdminLocations))
 	mux.HandleFunc("POST /api/v1/admin/locations", s.admin(s.handleAdminAddLocation))
 	mux.HandleFunc("DELETE /api/v1/admin/locations", s.admin(s.handleAdminRemoveLocation))

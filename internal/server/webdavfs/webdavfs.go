@@ -72,6 +72,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dav.ServeHTTP(w, r)
 }
 
+// ServeAccess serves WebDAV for a single folder, e.g. the folder of a
+// service key; lockID keeps its locks apart from those of users.
+func (h *Handler) ServeAccess(w http.ResponseWriter, r *http.Request, a *core.Access, lockID int64) {
+	dav := &webdav.Handler{
+		Prefix:     "/dav",
+		FileSystem: &userFS{c: h.C, fixed: a},
+		LockSystem: h.lockSystem(lockID),
+		Logger: func(r *http.Request, err error) {
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				h.Log.Debug("webdav", "method", r.Method, "path", r.URL.Path, "err", err)
+			}
+		},
+	}
+	dav.ServeHTTP(w, r)
+}
+
 type rootNames struct{ home, teams, mounts, shared string }
 
 func namesFor(lang string) rootNames {
@@ -85,6 +101,7 @@ type userFS struct {
 	c     *core.Core
 	u     *core.User
 	names rootNames
+	fixed *core.Access // set: the whole tree is this one folder
 }
 
 // target is what a WebDAV path resolves to.
@@ -126,6 +143,9 @@ func (f *userFS) groups() (map[string]map[string]string, error) {
 func (f *userFS) resolve(name string) (*target, error) {
 	name = path.Clean("/" + name)
 	parts := strings.Split(strings.Trim(name, "/"), "/")
+	if f.fixed != nil {
+		return &target{access: f.fixed, rel: strings.Trim(name, "/"), name: parts[len(parts)-1], readOnly: !f.fixed.CanWrite}, nil
+	}
 	if name == "/" {
 		g, err := f.groups()
 		if err != nil {

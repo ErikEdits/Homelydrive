@@ -13,6 +13,9 @@ import (
 
 const DefaultPort = 8420
 
+// DefaultServicesPort is the port for outside services (WebDAV and S3).
+const DefaultServicesPort = 8421
+
 // Config is the persisted server configuration.
 type Config struct {
 	// Port the server listens on (on the Tailscale addresses and on localhost).
@@ -36,6 +39,14 @@ type Config struct {
 	Language string `json:"language"`
 	// ScanIntervalMinutes controls the periodic full rescan of all folders.
 	ScanIntervalMinutes int `json:"scan_interval_minutes"`
+	// ServicesPort serves WebDAV and S3 for service keys (backup tools,
+	// bots, containers) and nothing else, so it may be published through a
+	// Cloudflare tunnel. It listens on localhost and Tailscale.
+	ServicesPort int `json:"services_port"`
+	// ServicesOff turns the services port off.
+	ServicesOff bool `json:"services_off,omitempty"`
+	// ServicesLAN also accepts devices of the home network on the services port.
+	ServicesLAN bool `json:"services_lan,omitempty"`
 }
 
 // Store wraps a Config with its file path and a lock.
@@ -77,6 +88,7 @@ func Defaults(dataDir string) Config {
 		UpdateCheck:         true,
 		Language:            "de",
 		ScanIntervalMinutes: 30,
+		ServicesPort:        DefaultServicesPort,
 	}
 }
 
@@ -110,6 +122,12 @@ func (s *Store) normalize() {
 	}
 	if c.ScanIntervalMinutes <= 0 {
 		c.ScanIntervalMinutes = 30
+	}
+	if c.ServicesPort <= 0 || c.ServicesPort > 65535 || c.ServicesPort == c.Port {
+		c.ServicesPort = DefaultServicesPort
+		if c.Port == DefaultServicesPort {
+			c.ServicesPort = DefaultServicesPort + 1
+		}
 	}
 	if c.Language != "en" {
 		c.Language = "de"

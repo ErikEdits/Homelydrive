@@ -296,4 +296,46 @@ CREATE TABLE settings (
 `,
 	// 2: profile pictures (time of the last change, 0 = none)
 	`ALTER TABLE users ADD COLUMN avatar INTEGER NOT NULL DEFAULT 0;`,
+	// 3: access keys for outside services (WebDAV and S3 on the services port)
+	`
+CREATE TABLE service_keys (
+	id           INTEGER PRIMARY KEY,
+	name         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	access_key   TEXT NOT NULL UNIQUE,
+	secret       TEXT NOT NULL,
+	folder       TEXT NOT NULL,
+	can_write    INTEGER NOT NULL DEFAULT 1,
+	created_at   INTEGER NOT NULL,
+	last_used_at INTEGER NOT NULL DEFAULT 0,
+	last_ip      TEXT NOT NULL DEFAULT ''
+);
+
+-- S3 ETags (MD5) of files written over S3, valid while size and mtime match.
+CREATE TABLE s3_etags (
+	space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+	path     TEXT NOT NULL,
+	size     INTEGER NOT NULL,
+	mtime    INTEGER NOT NULL,
+	etag     TEXT NOT NULL,
+	PRIMARY KEY (space_id, path)
+);
+
+CREATE TABLE s3_uploads (
+	id         TEXT PRIMARY KEY,
+	key_id     INTEGER NOT NULL REFERENCES service_keys(id) ON DELETE CASCADE,
+	object     TEXT NOT NULL,
+	dir        TEXT NOT NULL,
+	root_idx   INTEGER NOT NULL,
+	mtime      INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+
+CREATE TABLE s3_parts (
+	upload_id TEXT NOT NULL REFERENCES s3_uploads(id) ON DELETE CASCADE,
+	part      INTEGER NOT NULL,
+	size      INTEGER NOT NULL,
+	etag      TEXT NOT NULL,
+	PRIMARY KEY (upload_id, part)
+);
+`,
 }

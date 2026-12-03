@@ -31,6 +31,7 @@ type env struct {
 	srv  *httptest.Server
 	core *core.Core
 	dir  string
+	api  *Server
 }
 
 func newEnv(t *testing.T, locations int) *env {
@@ -64,7 +65,7 @@ func newEnv(t *testing.T, locations int) *env {
 	s := &Server{Core: c, Cfg: cfg, Log: log, Logs: logs, Started: time.Now(), DAV: webdavfs.New(c, log)}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, core: c, dir: dir}
+	return &env{t: t, srv: srv, core: c, dir: dir, api: s}
 }
 
 func (e *env) user(name string, admin bool) string {
