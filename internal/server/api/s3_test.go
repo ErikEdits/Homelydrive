@@ -3,7 +3,10 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/md5"
+	"crypto/sha1"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -11,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -301,5 +305,54 @@ func TestS3Minio(t *testing.T) {
 	bad, _ := minio.New(host, &minio.Options{Creds: miniocreds.NewStaticV4(k.AccessKey, "falsch", ""), BucketLookup: minio.BucketLookupPath})
 	if _, err := bad.PutObject(ctx, "repo", "evil", bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{}); err == nil {
 		t.Fatal("wrong secret accepted")
+	}
+}
+
+// TestS3SigV2 checks the old signature, which boto3 still uses for links.
+func TestS3SigV2(t *testing.T) {
+	e, srv := servicesEnv(t)
+	k, _ := e.core.CreateServiceKey("Alt", true)
+	sign := func(s string) string {
+		m := hmac.New(sha1.New, []byte(k.Secret))
+		m.Write([]byte(s))
+		return base64.StdEncoding.EncodeToString(m.Sum(nil))
+	}
+	// Header signature: create bucket and upload.
+	do := func(method, p, body, contentType string) *http.Response {
+		req, _ := http.NewRequest(method, srv.URL+p, strings.NewReader(body))
+		date := time.Now().UTC().Format(http.TimeFormat)
+		req.Header.Set("Date", date)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		req.Header.Set("Authorization", "AWS "+k.AccessKey+":"+sign(method+"\n\n"+contentType+"\n"+date+"\n"+p))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	if resp := do("PUT", "/alt", "", ""); resp.StatusCode != 200 {
+		t.Fatalf("create bucket: %d", resp.StatusCode)
+	}
+	if resp := do("PUT", "/alt/Datei%20mit%20Leerzeichen.txt", "hallo", "text/plain"); resp.StatusCode != 200 {
+		t.Fatalf("put: %d", resp.StatusCode)
+	}
+	// Presigned link.
+	exp := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	p := "/alt/Datei%20mit%20Leerzeichen.txt"
+	link := srv.URL + p + "?AWSAccessKeyId=" + k.AccessKey + "&Expires=" + exp + "&Signature=" + url.QueryEscape(sign("GET\n\n\n"+exp+"\n"+p))
+	resp, err := http.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "hallo" {
+		t.Fatalf("presigned v2: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := http.Get(strings.Replace(link, "Expires="+exp, "Expires=1", 1)); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expired link: %d", resp.StatusCode)
 	}
 }

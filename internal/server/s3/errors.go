@@ -25,7 +25,6 @@ var (
 	errSignature      = newErr(http.StatusForbidden, "SignatureDoesNotMatch", "The request signature does not match. Check the secret key.")
 	errSkewed         = newErr(http.StatusForbidden, "RequestTimeTooSkewed", "The difference between the request time and the server's time is too large.")
 	errExpired        = newErr(http.StatusForbidden, "AccessDenied", "Request has expired")
-	errSigV2          = newErr(http.StatusBadRequest, "InvalidRequest", "Only AWS Signature Version 4 is supported.")
 	errAuthHeader     = newErr(http.StatusBadRequest, "AuthorizationHeaderMalformed", "The authorization header is malformed.")
 	errAuthQuery      = newErr(http.StatusBadRequest, "AuthorizationQueryParametersError", "The presigned URL is malformed.")
 	errMissingSHA     = newErr(http.StatusBadRequest, "InvalidRequest", "Missing or invalid x-amz-content-sha256 header.")

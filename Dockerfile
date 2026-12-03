@@ -26,6 +26,6 @@ RUN apk add --no-cache ca-certificates tzdata ffmpeg
 COPY --from=build /out/homelydrive-server /usr/local/bin/homelydrive-server
 ENV HOMELYDRIVE_DATA=/data
 VOLUME /data
-EXPOSE 8420
+EXPOSE 8420 8421
 ENTRYPOINT ["homelydrive-server"]
 CMD ["run"]

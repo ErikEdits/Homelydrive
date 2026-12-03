@@ -23,7 +23,7 @@ type upload struct {
 	Object  string
 	Dir     string
 	RootIdx int
-	MTime   int64
+	MTime   string // x-amz-meta-mtime
 	Created int64
 }
 
@@ -54,10 +54,7 @@ func (h *Handler) createUpload(w http.ResponseWriter, r *http.Request, a *auth, 
 		h.fail(w, r, errInternal)
 		return
 	}
-	var mtime int64
-	if t := parseMTime(r.Header.Get("X-Amz-Meta-Mtime")); !t.IsZero() {
-		mtime = t.UnixMilli()
-	}
+	_, mtime := parseMTime(r.Header.Get("X-Amz-Meta-Mtime"))
 	id := strings.ToLower(requestID() + requestID())
 	if _, err := h.C.DB.Exec(`INSERT INTO s3_uploads(id, key_id, object, dir, root_idx, mtime, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		id, a.key.ID, rel, dir, idx, mtime, time.Now().UnixMilli()); err != nil {
@@ -279,14 +276,11 @@ func (h *Handler) assemble(a *auth, u *upload, files []string, etag string) erro
 		os.Remove(u.tmp())
 		return err
 	}
-	var mtime time.Time
-	if u.MTime > 0 {
-		mtime = time.UnixMilli(u.MTime)
-	}
+	mtime, meta := parseMTime(u.MTime)
 	if err := h.C.PutTempWith(a.access, u.Object, u.tmp(), u.RootIdx, core.PutOptions{MTime: mtime, Via: "s3"}); err != nil {
 		return err
 	}
-	h.C.SetETag(a.access, u.Object, etag)
+	h.C.SetETag(a.access, u.Object, etag, meta)
 	h.removeUpload(u)
 	return nil
 }

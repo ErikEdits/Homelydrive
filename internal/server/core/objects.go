@@ -19,11 +19,12 @@ import (
 
 // Object is a file as the S3 interface sees it.
 type Object struct {
-	Path  string // relative to the access
-	Size  int64
-	MTime int64
-	ETag  string // without quotes
-	Mime  string
+	Path      string // relative to the access
+	Size      int64
+	MTime     int64
+	ETag      string // without quotes
+	Mime      string
+	MTimeMeta string // exact modification time as the client sent it, if known
 }
 
 // ListObjects returns up to limit files (no folders) at any depth below dir
@@ -90,10 +91,14 @@ func (c *Core) StatObject(a *Access, rel string) (Object, error) {
 	if r.IsDir {
 		return Object{}, ErrNotFound
 	}
-	var etag string
+	var etag, meta string
 	esize, emtime := int64(-1), int64(-1)
-	c.DB.QueryRow(`SELECT etag, size, mtime FROM s3_etags WHERE space_id = ? AND path = ?`, a.Space.ID, full).Scan(&etag, &esize, &emtime)
-	return Object{Path: rel, Size: r.Size, MTime: r.MTime, Mime: r.Mime, ETag: objectETag(full, r.Size, r.MTime, etag, esize, emtime)}, nil
+	c.DB.QueryRow(`SELECT etag, size, mtime, mtime_meta FROM s3_etags WHERE space_id = ? AND path = ?`, a.Space.ID, full).Scan(&etag, &esize, &emtime, &meta)
+	o := Object{Path: rel, Size: r.Size, MTime: r.MTime, Mime: r.Mime, ETag: objectETag(full, r.Size, r.MTime, etag, esize, emtime)}
+	if esize == r.Size && emtime == r.MTime {
+		o.MTimeMeta = meta
+	}
+	return o, nil
 }
 
 // objectETag is the stored MD5 of a file written over S3. Other files get a
@@ -107,8 +112,9 @@ func objectETag(full string, size, mtime int64, etag string, esize, emtime int64
 	return hex.EncodeToString(h[:]) + "-1"
 }
 
-// SetETag remembers the S3 ETag of a file just written ("" forgets it).
-func (c *Core) SetETag(a *Access, rel, etag string) {
+// SetETag remembers the S3 ETag of a file just written and the exact
+// modification time its client sent ("" for etag forgets both).
+func (c *Core) SetETag(a *Access, rel, etag, mtimeMeta string) {
 	full := a.Full(rel)
 	if etag == "" {
 		c.DB.Exec(`DELETE FROM s3_etags WHERE space_id = ? AND path = ?`, a.Space.ID, full)
@@ -118,9 +124,9 @@ func (c *Core) SetETag(a *Access, rel, etag string) {
 	if err != nil {
 		return
 	}
-	c.DB.Exec(`INSERT INTO s3_etags(space_id, path, size, mtime, etag) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(space_id, path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, etag = excluded.etag`,
-		a.Space.ID, full, r.Size, r.MTime, etag)
+	c.DB.Exec(`INSERT INTO s3_etags(space_id, path, size, mtime, etag, mtime_meta) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(space_id, path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, etag = excluded.etag, mtime_meta = excluded.mtime_meta`,
+		a.Space.ID, full, r.Size, r.MTime, etag, mtimeMeta)
 }
 
 // PutOptions describe a file finished by PutTempWith.
@@ -159,8 +165,8 @@ func (c *Core) MkdirAll(a *Access, rel string) error {
 }
 
 // SetMTime changes the modification time of a file, as sync tools do to
-// keep the time of the original.
-func (c *Core) SetMTime(a *Access, rel string, t time.Time) error {
+// keep the time of the original. meta is the time as the client wrote it.
+func (c *Core) SetMTime(a *Access, rel string, t time.Time, meta string) error {
 	if err := c.requireWrite(a); err != nil {
 		return err
 	}
@@ -186,7 +192,7 @@ func (c *Core) SetMTime(a *Access, rel string, t time.Time) error {
 	}
 	ms := fi.ModTime().UnixMilli()
 	c.DB.Exec(`UPDATE files SET mtime = ?, sort_time = CASE WHEN sort_time = mtime THEN ? ELSE sort_time END WHERE id = ?`, ms, ms, r.ID)
-	c.DB.Exec(`UPDATE s3_etags SET mtime = ? WHERE space_id = ? AND path = ? AND mtime = ?`, ms, a.Space.ID, full, r.MTime)
+	c.DB.Exec(`UPDATE s3_etags SET mtime = ?, mtime_meta = ? WHERE space_id = ? AND path = ? AND mtime = ?`, ms, meta, a.Space.ID, full, r.MTime)
 	return nil
 }
 

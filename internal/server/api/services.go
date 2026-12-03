@@ -16,6 +16,7 @@ import (
 	"github.com/erikedits/homelydrive/internal/server/core"
 	"github.com/erikedits/homelydrive/internal/server/s3"
 	"github.com/erikedits/homelydrive/internal/server/tailnet"
+	"github.com/erikedits/homelydrive/internal/version"
 )
 
 // ----- Services port -----
@@ -231,6 +232,10 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request, ses
 	if sp, err := s.Core.ServicesSpace(); err == nil {
 		space = map[string]any{"id": sp.ID, "name": sp.Name}
 	}
+	ref := "main"
+	if v := version.Version; v != "" && v[0] >= '0' && v[0] <= '9' {
+		ref = "v" + v
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"keys":      keys,
 		"port":      conf.ServicesPort,
@@ -238,6 +243,7 @@ func (s *Server) handleAdminServices(w http.ResponseWriter, r *http.Request, ses
 		"off":       conf.ServicesOff,
 		"addresses": addrs,
 		"space":     space,
+		"docs":      "https://github.com/" + version.Repo + "/blob/" + ref + "/docs/dienste.md",
 	})
 }
 

@@ -11,9 +11,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -380,7 +380,11 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, a *auth, rel
 	if o.Mime != "" {
 		hd.Set("Content-Type", o.Mime)
 	}
-	hd.Set("X-Amz-Meta-Mtime", formatMTime(o.MTime))
+	meta := o.MTimeMeta
+	if meta == "" {
+		meta = formatMTime(of.Info.ModTime())
+	}
+	hd.Set("X-Amz-Meta-Mtime", meta)
 	q := r.URL.Query()
 	for param, header := range map[string]string{
 		"response-content-type": "Content-Type", "response-content-disposition": "Content-Disposition",
@@ -418,7 +422,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, a *auth, rel
 		h.fail(w, r, errMissingLength)
 		return
 	}
-	etag, err := h.write(a, rel, rd, size, parseMTime(r.Header.Get("X-Amz-Meta-Mtime")))
+	etag, err := h.write(a, rel, rd, size, r.Header.Get("X-Amz-Meta-Mtime"))
 	if err != nil {
 		h.fail(w, r, fromCore(err, errNoSuchBucket))
 		return
@@ -427,8 +431,10 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, a *auth, rel
 	w.WriteHeader(http.StatusOK)
 }
 
-// write stores a complete object and returns its MD5 as ETag.
-func (h *Handler) write(a *auth, rel string, rd io.Reader, size int64, mtime time.Time) (string, error) {
+// write stores a complete object and returns its MD5 as ETag. meta is its
+// modification time as x-amz-meta-mtime ("" for now).
+func (h *Handler) write(a *auth, rel string, rd io.Reader, size int64, meta string) (string, error) {
+	mtime, meta := parseMTime(meta)
 	tmp, idx, err := h.C.TempFor(a.access, rel)
 	if err != nil {
 		return "", err
@@ -453,7 +459,7 @@ func (h *Handler) write(a *auth, rel string, rd io.Reader, size int64, mtime tim
 		return "", err
 	}
 	etag := hex.EncodeToString(m.Sum(nil))
-	h.C.SetETag(a.access, rel, etag)
+	h.C.SetETag(a.access, rel, etag, meta)
 	return etag, nil
 }
 
@@ -472,15 +478,20 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, a *auth, re
 		h.fail(w, r, e)
 		return
 	}
-	mtime := time.UnixMilli(so.MTime)
+	// The copy keeps the time of the source unless new metadata replaces it.
+	meta := so.MTimeMeta
+	if meta == "" {
+		meta = formatMTime(time.UnixMilli(so.MTime))
+	}
 	if strings.EqualFold(r.Header.Get("X-Amz-Metadata-Directive"), "REPLACE") {
-		if t := parseMTime(r.Header.Get("X-Amz-Meta-Mtime")); !t.IsZero() {
-			mtime = t
+		if _, m := parseMTime(r.Header.Get("X-Amz-Meta-Mtime")); m != "" {
+			meta = m
 		}
 	}
 	if srcRel == rel {
 		// Copying onto itself only updates the metadata (rclone sets times this way).
-		if err := h.C.SetMTime(a.access, rel, mtime); err != nil {
+		mtime, _ := parseMTime(meta)
+		if err := h.C.SetMTime(a.access, rel, mtime, meta); err != nil {
 			h.fail(w, r, fromCore(err, errNoSuchKey))
 			return
 		}
@@ -490,7 +501,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, a *auth, re
 			h.fail(w, r, fromCore(err, errNoSuchKey))
 			return
 		}
-		_, err = h.write(a, rel, of.File, so.Size, mtime)
+		_, err = h.write(a, rel, of.File, so.Size, meta)
 		of.File.Close()
 		if err != nil {
 			h.fail(w, r, fromCore(err, errNoSuchBucket))
@@ -522,7 +533,7 @@ func (h *Handler) deleteKey(a *auth, rel string, folder bool) *apiError {
 	if err := h.C.Delete(a.access, []string{rel}); err != nil {
 		return fromCore(err, nil)
 	}
-	h.C.SetETag(a.access, rel, "")
+	h.C.SetETag(a.access, rel, "", "")
 	return nil
 }
 
@@ -662,19 +673,27 @@ func quote(etag string) string { return `"` + etag + `"` }
 
 func isoTime(ms int64) string { return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z") }
 
-// x-amz-meta-mtime is the modification time as seconds with a fraction,
-// as rclone writes it.
-func formatMTime(ms int64) string {
-	return strconv.FormatFloat(float64(ms)/1000, 'f', -1, 64)
+// x-amz-meta-mtime is the modification time as seconds with a fraction
+// down to nanoseconds, as rclone writes it.
+func formatMTime(t time.Time) string {
+	s := strconv.FormatInt(t.Unix(), 10)
+	if ns := t.Nanosecond(); ns != 0 {
+		s += "." + strings.TrimRight(fmt.Sprintf("%09d", ns), "0")
+	}
+	return s
 }
 
-func parseMTime(v string) time.Time {
-	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || math.IsNaN(f) || f < 1 || f > 8e9 {
-		return time.Time{}
+// parseMTime reads x-amz-meta-mtime exactly (no float rounding) and
+// returns it with the value to report back; zero and "" if invalid.
+func parseMTime(v string) (time.Time, string) {
+	v = strings.TrimSpace(v)
+	secs, frac, _ := strings.Cut(v, ".")
+	sec, err := strconv.ParseInt(secs, 10, 64)
+	if err != nil || sec < 1 || sec > 8e9 || len(frac) > 9 || strings.Trim(frac, "0123456789") != "" {
+		return time.Time{}, ""
 	}
-	sec, frac := math.Modf(f)
-	return time.Unix(int64(sec), int64(frac*1e9))
+	ns, _ := strconv.Atoi((frac + "000000000")[:9])
+	return time.Unix(sec, int64(ns)), v
 }
 
 func requestID() string {

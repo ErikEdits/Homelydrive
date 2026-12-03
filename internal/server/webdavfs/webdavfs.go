@@ -9,9 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -59,25 +61,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	dav := &webdav.Handler{
-		Prefix:     "/dav",
-		FileSystem: &userFS{c: h.C, u: u, names: namesFor(u.Lang)},
-		LockSystem: h.lockSystem(u.ID),
-		Logger: func(r *http.Request, err error) {
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				h.Log.Debug("webdav", "method", r.Method, "path", r.URL.Path, "err", err)
-			}
-		},
-	}
-	dav.ServeHTTP(w, r)
+	h.serve(w, r, &userFS{c: h.C, u: u, names: namesFor(u.Lang)}, u.ID)
 }
 
 // ServeAccess serves WebDAV for a single folder, e.g. the folder of a
 // service key; lockID keeps its locks apart from those of users.
 func (h *Handler) ServeAccess(w http.ResponseWriter, r *http.Request, a *core.Access, lockID int64) {
+	h.serve(w, r, &userFS{c: h.C, fixed: a}, lockID)
+}
+
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, fsys *userFS, lockID int64) {
 	dav := &webdav.Handler{
 		Prefix:     "/dav",
-		FileSystem: &userFS{c: h.C, fixed: a},
+		FileSystem: fsys,
 		LockSystem: h.lockSystem(lockID),
 		Logger: func(r *http.Request, err error) {
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -85,7 +81,34 @@ func (h *Handler) ServeAccess(w http.ResponseWriter, r *http.Request, a *core.Ac
 			}
 		},
 	}
-	dav.ServeHTTP(w, r)
+	// ownCloud clients and rclone (vendor owncloud) send the modification
+	// time of an upload in X-OC-Mtime; keep it, so syncs see no change.
+	mt, err := strconv.ParseFloat(r.Header.Get("X-Oc-Mtime"), 64)
+	if r.Method != http.MethodPut || err != nil || mt < 1 {
+		dav.ServeHTTP(w, r)
+		return
+	}
+	rw := &mtimeWriter{ResponseWriter: w}
+	dav.ServeHTTP(rw, r)
+	if rw.status/100 == 2 {
+		if t, err := fsys.resolve(strings.TrimPrefix(r.URL.Path, "/dav")); err == nil && t.access != nil {
+			sec, frac := math.Modf(mt)
+			h.C.SetMTime(t.access, t.rel, time.Unix(int64(sec), int64(frac*1e9)), "")
+		}
+	}
+}
+
+type mtimeWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *mtimeWriter) WriteHeader(code int) {
+	w.status = code
+	if code/100 == 2 {
+		w.Header().Set("X-OC-Mtime", "accepted")
+	}
+	w.ResponseWriter.WriteHeader(code)
 }
 
 type rootNames struct{ home, teams, mounts, shared string }

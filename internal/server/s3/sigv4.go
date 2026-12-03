@@ -79,8 +79,8 @@ func authenticate(r *http.Request, now time.Time, lookup func(accessKey string) 
 			return nil, errAuthQuery
 		}
 		expires = time.Duration(secs) * time.Second
-	case strings.HasPrefix(h, "AWS "):
-		return nil, errSigV2
+	case strings.HasPrefix(h, "AWS "), q.Has("AWSAccessKeyId") && q.Has("Signature"):
+		return authenticateV2(r, now, lookup)
 	default:
 		return nil, errAnonymous
 	}

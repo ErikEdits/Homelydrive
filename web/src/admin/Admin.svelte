@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import {
     LayoutDashboard, Users, FolderTree, FolderInput, HardDrive, Settings, ScrollText, LogOut, Copy, Plus, Trash2,
-    Pencil, RefreshCw, CheckCircle2, AlertTriangle, XCircle, FolderOpen, Download, ChevronUp,
+    Pencil, RefreshCw, CheckCircle2, AlertTriangle, XCircle, FolderOpen, Download, ChevronUp, Plug, KeyRound, Eye, EyeOff,
   } from '@lucide/svelte'
   import Logo from '../lib/ui/Logo.svelte'
   import Modal from '../lib/ui/Modal.svelte'
@@ -12,7 +12,7 @@
   import { bytes, dateTime } from '../lib/format'
   import { confirmDialog, toast } from '../lib/ui/ui.svelte'
 
-  type Tab = 'overview' | 'users' | 'teams' | 'mounts' | 'storage' | 'settings' | 'logs'
+  type Tab = 'overview' | 'users' | 'teams' | 'mounts' | 'services' | 'storage' | 'settings' | 'logs'
   let tab = $state<Tab>('overview')
   let phase = $state<'loading' | 'setup' | 'login' | 'ready'>('loading')
   let form = $state({ username: '', password: '', password2: '' })
@@ -30,6 +30,12 @@
 
   let userEdit = $state<any>(null)
   let spaceEdit = $state<any>(null)
+  let services = $state<any>(null)
+  let svcNew = $state<{ name: string; can_write: boolean } | null>(null)
+  let svcShow = $state<any>(null)
+  let showSecret = $state(false)
+  let svcBase = $state('')
+  let svcCustom = $state('')
   let picker = $state<{ path: string; parent: string; dirs: { name: string; path: string }[]; onpick: (p: string) => void } | null>(null)
 
   async function init() {
@@ -110,6 +116,9 @@
           if (users.length === 0) users = (await get('/admin/users')).users
           break
         }
+        case 'services':
+          services = await get('/admin/services')
+          break
         case 'storage':
           locations = await get('/admin/locations')
           break
@@ -209,6 +218,86 @@
     }
   }
 
+  // ----- services -----
+  async function createService() {
+    if (!svcNew) return
+    try {
+      const k = await post('/admin/services', svcNew)
+      svcNew = null
+      await loadTab()
+      openService(k)
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  function openService(k: any) {
+    svcShow = k
+    showSecret = false
+    if (!svcBase) svcBase = services?.addresses?.tailscale?.[0] || services?.addresses?.local?.[0] || ''
+  }
+  async function setServiceWrite(k: any, canWrite: boolean) {
+    try {
+      await put('/admin/services/' + k.id, { can_write: canWrite })
+      loadTab(true)
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  async function renewService(k: any) {
+    if (!(await confirmDialog(t('admin.renewSecret'), t('admin.renewConfirm'), { danger: true }))) return
+    try {
+      svcShow = await post('/admin/services/' + k.id + '/renew')
+      showSecret = true
+      loadTab(true)
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  async function deleteService(k: any) {
+    if (!(await confirmDialog(t('action.delete'), t('admin.deleteServiceConfirm', { name: k.name }), { danger: true }))) return
+    try {
+      await del('/admin/services/' + k.id)
+      loadTab()
+    } catch (e) {
+      toast(errText(e), 'error')
+    }
+  }
+  async function serviceSettings(body: any) {
+    try {
+      services = await put('/admin/services/settings', body)
+      toast(t('settings.saved'), 'success')
+    } catch (e) {
+      toast(errText(e), 'error')
+      loadTab(true)
+    }
+  }
+  const svcAddrs = $derived.by(() => {
+    const a = services?.addresses || {}
+    const out: { label: string; url: string }[] = []
+    for (const u of a.local || []) out.push({ label: t('admin.addrLocal'), url: u })
+    for (const u of a.tailscale || []) out.push({ label: t('admin.addrTailscale'), url: u })
+    if (services?.lan) for (const u of a.lan || []) out.push({ label: t('admin.addrLan'), url: u })
+    return out
+  })
+  const base = $derived((svcBase === 'custom' ? svcCustom.trim() : svcBase).replace(/\/+$/, '') || 'https://homelydrive.example.com')
+  const examples = $derived.by(() => {
+    const k = svcShow
+    if (!k) return []
+    const ak = k.access_key
+    const sk = k.secret
+    return [
+      { title: t('admin.exCurl'), code: `curl -T backup.zip -u ${ak}:${sk} ${base}/dav/backup.zip` },
+      {
+        title: t('admin.exPython'),
+        code: `import requests\n\nwith open("backup.zip", "rb") as f:\n    r = requests.put("${base}/dav/backup.zip", data=f,\n                     auth=("${ak}", "${sk}"))\nr.raise_for_status()`,
+      },
+      {
+        title: t('admin.exRclone'),
+        code: `[homelydrive]\ntype = s3\nprovider = Other\nendpoint = ${base}\naccess_key_id = ${ak}\nsecret_access_key = ${sk}\nforce_path_style = true\n\n[homelydrive-webdav]\ntype = webdav\nurl = ${base}/dav/\nvendor = owncloud\nuser = ${ak}\npass = (mit "rclone obscure ${sk}" verschlüsseln)`,
+      },
+    ]
+  })
+
   // ----- folder picker -----
   async function browse(path: string, onpick: (p: string) => void) {
     try {
@@ -300,6 +389,7 @@
       <button class:active={tab === 'users'} onclick={() => switchTab('users')}><Users size={19} />{t('admin.users')}</button>
       <button class:active={tab === 'teams'} onclick={() => switchTab('teams')}><FolderTree size={19} />{t('nav.teamDrives')}</button>
       <button class:active={tab === 'mounts'} onclick={() => switchTab('mounts')}><FolderInput size={19} />{t('nav.mounts')}</button>
+      <button class:active={tab === 'services'} onclick={() => switchTab('services')}><Plug size={19} />{t('admin.services')}</button>
       <button class:active={tab === 'storage'} onclick={() => switchTab('storage')}><HardDrive size={19} />{t('admin.locations')}</button>
       <button class:active={tab === 'settings'} onclick={() => switchTab('settings')}><Settings size={19} />{t('nav.settings')}</button>
       <button class:active={tab === 'logs'} onclick={() => switchTab('logs')}><ScrollText size={19} />{t('admin.logs')}</button>
@@ -423,6 +513,49 @@
         {:else}
           <div class="empty">{t('admin.noneYet')}</div>
         {/each}
+      {:else if tab === 'services' && services}
+        <div class="head">
+          <h1>{t('admin.services')}</h1>
+          <button class="btn primary" onclick={() => (svcNew = { name: '', can_write: true })}><Plus size={16} />{t('admin.newService')}</button>
+        </div>
+        <p class="muted">{t('admin.servicesHint')} <a href={services.docs} target="_blank" rel="noopener">{t('admin.docsLink')}</a></p>
+        <div class="card">
+          <h3>{t('admin.servicesAccess')}</h3>
+          <label class="check"><input type="checkbox" checked={!services.off} onchange={(e) => serviceSettings({ off: !e.currentTarget.checked })} />{t('admin.servicesOn', { port: services.port })}</label>
+          <label class="check"><input type="checkbox" checked={services.lan} disabled={services.off} onchange={(e) => serviceSettings({ lan: e.currentTarget.checked })} />{t('admin.servicesLan')}</label>
+          <p class="muted small">{t('admin.servicesLanHint')}</p>
+          {#if !services.off}
+            {#each svcAddrs as a}
+              <div class="addr"><span class="muted small addrlabel">{a.label}</span><code>{a.url}</code><button class="icon-btn small" onclick={() => copy(a.url)} aria-label={t('link.copy')}><Copy size={16} /></button></div>
+            {/each}
+          {/if}
+        </div>
+        {#if services.keys.length}
+          <table class="table card">
+            <thead><tr><th>{t('admin.name')}</th><th>{t('admin.folder')}</th><th>{t('admin.access')}</th><th>{t('admin.lastUsed')}</th><th></th></tr></thead>
+            <tbody>
+              {#each services.keys as k (k.id)}
+                <tr>
+                  <td><strong>{k.name}</strong></td>
+                  <td><code>{services.space?.name || 'Dienste'}/{k.folder}</code></td>
+                  <td>
+                    <select class="input perm" value={k.can_write} onchange={(e) => setServiceWrite(k, e.currentTarget.value === 'true')}>
+                      <option value={true}>{t('admin.readWrite')}</option>
+                      <option value={false}>{t('admin.readOnly')}</option>
+                    </select>
+                  </td>
+                  <td class="muted small">{k.last_used_at ? dateTime(k.last_used_at) + (k.last_ip ? ' · ' + k.last_ip : '') : t('admin.never')}</td>
+                  <td class="act">
+                    <button class="icon-btn small" onclick={() => openService(k)} title={t('admin.credentials')} aria-label={t('admin.credentials')}><KeyRound size={16} /></button>
+                    <button class="icon-btn small" onclick={() => deleteService(k)} aria-label={t('action.delete')}><Trash2 size={16} /></button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {:else}
+          <div class="empty">{t('admin.noServices')}</div>
+        {/if}
       {:else if tab === 'storage'}
         <div class="head">
           <h1>{t('admin.locations')}</h1>
@@ -520,6 +653,63 @@
     {#snippet footer()}
       <button class="btn ghost" onclick={() => (spaceEdit = null)}>{t('common.cancel')}</button>
       <button class="btn primary" onclick={saveSpace}>{t('common.save')}</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if svcNew}
+  {@const n = svcNew}
+  <Modal title={t('admin.newService')} onclose={() => (svcNew = null)} width="440px">
+    <label class="field">{t('admin.serviceName')}<input class="input" bind:value={n.name} placeholder="Discord-Bot" /></label>
+    <p class="muted small">{t('admin.serviceNameHint')}</p>
+    <label class="field">{t('admin.access')}
+      <select class="input" bind:value={n.can_write}>
+        <option value={true}>{t('admin.readWrite')}</option>
+        <option value={false}>{t('admin.readOnly')}</option>
+      </select>
+    </label>
+    {#snippet footer()}
+      <button class="btn ghost" onclick={() => (svcNew = null)}>{t('common.cancel')}</button>
+      <button class="btn primary" disabled={!n.name.trim()} onclick={createService}>{t('admin.create')}</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if svcShow}
+  {@const k = svcShow}
+  <Modal title={t('admin.credentialsFor', { name: k.name })} onclose={() => (svcShow = null)} width="640px">
+    <div class="cred">
+      <span class="muted small">{t('admin.accessKey')}</span>
+      <div class="addr"><code>{k.access_key}</code><button class="icon-btn small" onclick={() => copy(k.access_key)} aria-label={t('link.copy')}><Copy size={16} /></button></div>
+      <span class="muted small">{t('admin.secret')}</span>
+      <div class="addr">
+        <code>{showSecret ? k.secret : '•'.repeat(16)}</code>
+        <button class="icon-btn small" onclick={() => (showSecret = !showSecret)} aria-label={t('admin.show')}>{#if showSecret}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</button>
+        <button class="icon-btn small" onclick={() => copy(k.secret)} aria-label={t('link.copy')}><Copy size={16} /></button>
+      </div>
+      <span class="muted small">{t('admin.folder')}</span>
+      <div class="addr"><code>{services?.space?.name || 'Dienste'}/{k.folder}</code></div>
+    </div>
+    <label class="field">{t('admin.address')}
+      <select class="input" bind:value={svcBase}>
+        {#each svcAddrs as a}<option value={a.url}>{a.label}: {a.url}</option>{/each}
+        <option value="custom">{t('admin.addrCustom')}</option>
+      </select>
+    </label>
+    {#if svcBase === 'custom'}<input class="input" bind:value={svcCustom} placeholder="https://homelydrive.meine-domain.de" />{/if}
+    <h3>{t('admin.connect')}</h3>
+    <p class="small"><strong>WebDAV:</strong> <code>{base}/dav/</code> · {t('admin.webdavHint')}</p>
+    <p class="small"><strong>S3:</strong> <code>{base}</code> · {t('admin.s3Hint')}</p>
+    {#each examples as ex}
+      <div class="example">
+        <div class="row"><span class="small">{ex.title}</span><span class="spacer"></span><button class="icon-btn small" onclick={() => copy(ex.code)} aria-label={t('link.copy')}><Copy size={15} /></button></div>
+        <pre>{showSecret ? ex.code : ex.code.replaceAll(k.secret, '•••')}</pre>
+      </div>
+    {/each}
+    {#snippet footer()}
+      <button class="btn ghost" onclick={() => renewService(k)}><RefreshCw size={16} />{t('admin.renewSecret')}</button>
+      <span class="spacer"></span>
+      <button class="btn primary" onclick={() => (svcShow = null)}>{t('common.close')}</button>
     {/snippet}
   </Modal>
 {/if}
@@ -695,6 +885,29 @@
   }
   .addr code {
     font-size: 14px;
+    word-break: break-all;
+  }
+  .addrlabel {
+    min-width: 170px;
+  }
+  .cred {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 14px;
+    margin-bottom: 8px;
+  }
+  .example {
+    margin-top: 10px;
+  }
+  .example pre {
+    margin: 4px 0 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    font-size: 12.5px;
+    white-space: pre-wrap;
+    word-break: break-all;
   }
   .loc {
     display: grid;
@@ -732,7 +945,7 @@
     gap: 10px;
   }
   .perm {
-    width: 160px;
+    width: 190px;
   }
   .form {
     max-width: 520px;

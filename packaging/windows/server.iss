@@ -55,6 +55,10 @@ Name: "{group}\Homelydrive Server"; Filename: "{app}\homelydrive-server.exe"; Pa
 Name: "{autodesktop}\Homelydrive Server"; Filename: "{app}\homelydrive-server.exe"; Parameters: "gui"; Tasks: desktopicon
 
 [Run]
+; Let other devices reach the server (Tailscale, and the services port in the
+; home network if switched on). The server itself only answers allowed networks.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Homelydrive Server"""; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Homelydrive Server"" dir=in action=allow program=""{app}\homelydrive-server.exe"" enable=yes profile=any"; Flags: runhidden waituntilterminated
 ; The service runs as LocalSystem; data lives in %ProgramData%\Homelydrive.
 Filename: "{app}\homelydrive-server.exe"; Parameters: "service install"; StatusMsg: "{cm:InstallService}"; Flags: runhidden waituntilterminated
 Filename: "{app}\homelydrive-server.exe"; Parameters: "service start"; StatusMsg: "{cm:InstallService}"; Flags: runhidden waituntilterminated
@@ -63,6 +67,7 @@ Filename: "{app}\homelydrive-server.exe"; Parameters: "gui"; Description: "{cm:O
 [UninstallRun]
 Filename: "{app}\homelydrive-server.exe"; Parameters: "service stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopService"
 Filename: "{app}\homelydrive-server.exe"; Parameters: "service uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Homelydrive Server"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveFirewallRule"
 
 [Code]
 // Stop a running service before its program file is replaced (updates).

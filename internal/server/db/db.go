@@ -310,13 +310,15 @@ CREATE TABLE service_keys (
 	last_ip      TEXT NOT NULL DEFAULT ''
 );
 
--- S3 ETags (MD5) of files written over S3, valid while size and mtime match.
+-- S3 ETags (MD5) of files written over S3 and the exact modification time
+-- the client sent (x-amz-meta-mtime), valid while size and mtime match.
 CREATE TABLE s3_etags (
-	space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
-	path     TEXT NOT NULL,
-	size     INTEGER NOT NULL,
-	mtime    INTEGER NOT NULL,
-	etag     TEXT NOT NULL,
+	space_id   INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+	path       TEXT NOT NULL,
+	size       INTEGER NOT NULL,
+	mtime      INTEGER NOT NULL,
+	etag       TEXT NOT NULL,
+	mtime_meta TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (space_id, path)
 );
 
@@ -326,7 +328,7 @@ CREATE TABLE s3_uploads (
 	object     TEXT NOT NULL,
 	dir        TEXT NOT NULL,
 	root_idx   INTEGER NOT NULL,
-	mtime      INTEGER NOT NULL DEFAULT 0,
+	mtime      TEXT NOT NULL DEFAULT '',
 	created_at INTEGER NOT NULL
 );
 
