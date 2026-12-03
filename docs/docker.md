@@ -29,6 +29,7 @@ services:
 ```
 
 - **Server-Fenster**: auf dem Host im Browser `http://127.0.0.1:8420/admin/` öffnen.
+- **Dienste** (WebDAV und S3 für andere Programme) laufen auf Port 8421, siehe [dienste.md](dienste.md).
 - **Weitere Festplatten**: als Volume einbinden und im Server-Fenster unter *Speicherorte* oder *Ordner einbinden* hinzufügen.
 - **Benutzer per Befehl**: `docker exec -it homelydrive homelydrive-server user add anna`
 - **Update**: `docker compose pull && docker compose up -d`

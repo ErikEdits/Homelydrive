@@ -63,6 +63,7 @@ Alles verbindet sich über **Tailscale**: Der Server ist nur in deinem privaten 
 - Mehrere Benutzer mit Speicherlimit (Standard 100 GB) – der Admin sieht keine fremden Dateien
 - Profilbilder
 - Doppelte Dateien in einem Ordner finden und aufräumen
+- **Dienste anbinden:** Backups, Discord-Bots und Docker-Container speichern per WebDAV oder S3 in Homelydrive, jeder mit eigenem Zugang, auch über einen Cloudflare-Tunnel ([Anleitung](docs/dienste.md))
 - Protokoll, Warnung bei 90 % Speicher, Update-Hinweis
 - Optional HTTPS über das Tailscale-Zertifikat, optional Docker
 

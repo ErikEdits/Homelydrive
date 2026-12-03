@@ -158,6 +158,8 @@ Jeder Browser im Tailnet kann die Adresse öffnen, z. B. `http://mein-pc:8420`. 
 
 Adresse: `http://mein-pc:8420/dav/` (Anmeldung mit Benutzername und Passwort). Damit lässt sich Homelydrive in Dateimanagern und Programmen nutzen, die WebDAV können (z. B. Nautilus „Mit Server verbinden“: `dav://mein-pc:8420/dav/`). Das Windows-Netzlaufwerk verlangt HTTPS – oder einfach das virtuelle Laufwerk der PC-App verwenden.
 
+**Andere Programme und Geräte** (Backup-Tools, Discord-Bots, Docker-Container) bekommen eigene Zugänge über WebDAV oder S3 auf Port 8421, siehe [Dienste anbinden](dienste.md).
+
 ## 9. Häufige Fragen
 
 **Der Virenschutz (Norton, Avast, AVG …) blockiert oder löscht Homelydrive.**
