@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -398,6 +399,9 @@ func (c *Core) CreateSharedSpace(kind, name, rootPath string, members []Member) 
 		if !filepath.IsAbs(rootPath) {
 			return 0, badRequest("Bitte einen vollständigen Pfad angeben.")
 		}
+		if own := c.overlapsOwnFolder(rootPath); own != "" {
+			return 0, badRequest("Der Ordner %s überschneidet sich mit %s, wo Homelydrive selbst Daten ablegt. Eingebunden wären die Dateien aller Benutzer sichtbar. Bitte einen Unterordner einbinden, der davon getrennt ist.", rootPath, own)
+		}
 	} else {
 		kind, rootPath = KindTeam, ""
 	}
@@ -540,6 +544,13 @@ func (c *Core) AddLocation(p string) error {
 			return ErrExists
 		}
 	}
+	if mounts, err := c.ListSharedSpaces(KindMount); err == nil {
+		for _, m := range mounts {
+			if pathsOverlap(p, m.RootPath) {
+				return badRequest("Der Speicherort %s überschneidet sich mit dem eingebundenen Ordner %q (%s). Darüber wären die Dateien aller Benutzer sichtbar. Bitte einen anderen Ordner wählen.", p, m.Name, m.RootPath)
+			}
+		}
+	}
 	if err := c.Cfg.Update(func(cfg *configT) { cfg.StorageLocations = append(cfg.StorageLocations, p) }); err != nil {
 		return err
 	}
@@ -576,6 +587,30 @@ func (c *Core) RemoveLocation(p string) error {
 	c.forgetSpaces()
 	c.rewatchAll()
 	return nil
+}
+
+// overlapsOwnFolder returns the data folder or storage location that p
+// contains or lies in, "" if none: such a folder must not be mounted, or
+// everyone with access to the mount would see all users' files.
+func (c *Core) overlapsOwnFolder(p string) string {
+	for _, own := range append([]string{c.DataDir}, c.Cfg.Get().StorageLocations...) {
+		if own != "" && pathsOverlap(p, own) {
+			return own
+		}
+	}
+	return ""
+}
+
+// pathsOverlap reports whether one folder is the other or lies inside it.
+func pathsOverlap(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		a, b = strings.ToLower(a), strings.ToLower(b)
+	}
+	inside := func(x, y string) bool {
+		return x == y || strings.HasPrefix(x, strings.TrimSuffix(y, string(filepath.Separator))+string(filepath.Separator))
+	}
+	return inside(a, b) || inside(b, a)
 }
 
 func hasFiles(dir string) bool {
