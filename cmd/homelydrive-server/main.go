@@ -8,7 +8,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -44,14 +43,32 @@ const usage = `Homelydrive Server %s
 Aufruf / Usage:
   homelydrive-server [--data DIR] [run]        Server im Vordergrund starten
   homelydrive-server [--data DIR] gui          Server-Fenster öffnen
+  homelydrive-server setup                     Einrichten im Terminal (Tailscale, Admin, Speicherort, Ordner)
+  homelydrive-server status                    Zustand, Adressen, Speicher
   homelydrive-server service install           Als Dienst installieren (Windows-Dienst / systemd)
   homelydrive-server service uninstall|start|stop|restart|status
+
+Benutzer:
+  homelydrive-server user list
   homelydrive-server user add NAME [--admin] [--quota-gb N]
   homelydrive-server user passwd NAME
-  homelydrive-server user list
   homelydrive-server user delete NAME
+
+Speicher und Ordner:
+  homelydrive-server storage list | add PFAD | remove PFAD
+  homelydrive-server mount list | add NAME PFAD [--read-only] [--user NAME[:ro]]... | members NAME --user ... | delete NAME
+  homelydrive-server team  list | add NAME [--user NAME[:ro]]... | members NAME --user ... | delete NAME [--files]
+    (ohne --user bekommen alle Benutzer Zugriff)
+
+Dienste (Backups, Bots, Container über WebDAV/S3):
+  homelydrive-server key list | add NAME [--read-only] | show NAME | renew NAME | delete NAME
+
+Einstellungen:
+  homelydrive-server config list | get NAME | set NAME WERT   (z. B. config set services_lan true)
+
   homelydrive-server version
 
+Auf Linux gehören die Daten des Dienstes root: Befehle mit sudo ausführen.
 Datenordner / data folder: %s
 `
 
@@ -61,6 +78,8 @@ func main() {
 	dataDir := fs.String("data", config.DefaultDataDir(), "data folder (config, database, thumbnails)")
 	fs.Usage = func() { fmt.Fprintf(os.Stderr, usage, version.Version, config.DefaultDataDir()) }
 	fs.Parse(os.Args[1:])
+	explicit := false
+	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "data" })
 	args := fs.Args()
 	cmd := defaultCommand()
 	if len(args) > 0 {
@@ -68,14 +87,38 @@ func main() {
 	}
 	var err error
 	switch cmd {
+	case "setup", "status", "user", "storage", "mount", "team", "key", "config":
+		if err = checkDataDir(explicit); err != nil {
+			break
+		}
+		switch cmd {
+		case "setup":
+			err = setupCmd(*dataDir)
+		case "status":
+			err = statusCmd(*dataDir)
+		case "user":
+			err = userCmd(*dataDir, args)
+		case "storage":
+			err = storageCmd(*dataDir, args)
+		case "mount":
+			err = spaceCmd(*dataDir, core.KindMount, args)
+		case "team":
+			err = spaceCmd(*dataDir, core.KindTeam, args)
+		case "key":
+			err = keyCmd(*dataDir, args)
+		case "config":
+			err = configCmd(*dataDir, args)
+		}
 	case "run":
 		err = runService(*dataDir, "")
 	case "gui":
+		if headless() {
+			printHeadlessHelp(*dataDir)
+			break
+		}
 		err = openGUI(*dataDir)
 	case "service":
 		err = serviceCmd(*dataDir, args)
-	case "user":
-		err = userCmd(*dataDir, args)
 	case "version", "--version":
 		fmt.Println(version.Version)
 	case "help", "-h", "--help":
@@ -365,15 +408,6 @@ func openCore(dataDir string) (*core.Core, func(), error) {
 		return nil, nil, err
 	}
 	return c, func() { database.Close() }, nil
-}
-
-func readPassword(prompt string) string {
-	if pw := os.Getenv("HOMELYDRIVE_PASSWORD"); pw != "" {
-		return pw
-	}
-	fmt.Fprint(os.Stderr, prompt)
-	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-	return strings.TrimRight(line, "\r\n")
 }
 
 func userCmd(dataDir string, args []string) error {

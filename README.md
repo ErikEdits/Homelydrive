@@ -22,7 +22,7 @@ Homelydrive besteht aus drei Teilen:
 
 | Teil | Für | Was es macht |
 |---|---|---|
-| **Homelydrive Server** | Windows, Linux | Das eigentliche Cloud-Teil. Läuft als Dienst im Hintergrund und speichert alle Dateien auf deinen Festplatten. Mit Server-Fenster zum Einrichten. |
+| **Homelydrive Server** | Windows, Linux (auch Raspberry Pi) | Das eigentliche Cloud-Teil. Läuft als Dienst im Hintergrund und speichert alle Dateien auf deinen Festplatten. Mit Server-Fenster zum Einrichten. |
 | **Homelydrive PC-App** | Windows, Linux | Lädt gewählte Ordner automatisch hoch, virtuelles Laufwerk, Symbol im Infobereich, Rechtsklick-Menü. |
 | **Homelydrive Android-App** | Android 8+ | Beliebige Handy-Ordner sofort hochladen, Dateien ansehen, Dokumente scannen, Teilen-Menü. |
 
@@ -88,7 +88,8 @@ Alles verbindet sich über **Tailscale**: Der Server ist nur in deinem privaten 
 2. **Server installieren** – aus den [Releases](https://github.com/ErikEdits/Homelydrive/releases):
    - Windows: `Homelydrive-Server-Setup-x.y.z.exe`
    - Linux: `homelydrive-server_x.y.z_amd64.deb` (oder das AppImage)
-3. Im **Server-Fenster** das erste Konto anlegen (wird Admin). Dort steht auch die Adresse, z. B. `http://mein-pc:8420`.
+   - Debian-Server, VPS oder Raspberry Pi ohne Bildschirm: `curl -fsSL https://github.com/ErikEdits/Homelydrive/releases/latest/download/install.sh | sudo sh` – installiert und richtet alles im Terminal ein
+3. Im **Server-Fenster** (bzw. in der Einrichtung im Terminal) das erste Konto anlegen (wird Admin). Dort steht auch die Adresse, z. B. `http://mein-pc:8420`.
 4. **Apps verbinden**: PC-App (`Homelydrive-Setup-x.y.z.exe`, `.deb` oder AppImage) bzw. Android-App (`Homelydrive-x.y.z.apk`) installieren und die Adresse eingeben – oder einfach im Browser öffnen.
 
 Die ausführliche Anleitung Schritt für Schritt steht in **[docs/installation.md](docs/installation.md)**.
@@ -99,7 +100,9 @@ Die ausführliche Anleitung Schritt für Schritt steht in **[docs/installation.m
 |---|---|
 | `Homelydrive-Server-Setup-x.y.z.exe` | Server für Windows (Installer, richtet den Dienst ein) |
 | `Homelydrive-Setup-x.y.z.exe` | PC-App für Windows (bringt WinFsp für das Laufwerk mit) |
+| `install.sh` | Server auf Debian/Ubuntu/Raspberry Pi im Terminal installieren und einrichten |
 | `homelydrive-server_x.y.z_amd64.deb` | Server für Debian/Ubuntu/Mint |
+| `homelydrive-server_x.y.z_arm64.deb` | Server für Raspberry Pi (64 Bit) und ARM-Server |
 | `homelydrive_x.y.z_amd64.deb` | PC-App für Debian/Ubuntu/Mint |
 | `Homelydrive-Server-x.y.z-x86_64.AppImage` | Server für andere Linux-Systeme |
 | `Homelydrive-x.y.z-x86_64.AppImage` | PC-App für andere Linux-Systeme |

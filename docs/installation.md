@@ -36,19 +36,70 @@ Die Daten (Datenbank, Einstellungen, Vorschaubilder und – solange du keinen an
 
 ## 3. Server unter Linux
 
-**Debian, Ubuntu, Linux Mint** – mit dem .deb-Paket:
+### Debian-Server, VPS, Raspberry Pi (nur Terminal)
+
+Ein Befehl installiert den Server und startet danach die Einrichtung im Terminal. Das geht auf Debian, Ubuntu und Raspberry Pi OS, auf normalen PCs/VPS (amd64) und auf ARM (arm64, z. B. Raspberry Pi 4/5):
+
+```sh
+curl -fsSL https://github.com/ErikEdits/Homelydrive/releases/latest/download/install.sh | sudo sh
+```
+
+Die Einrichtung fragt nacheinander:
+
+1. **Tailscale:** Fehlt es, installiert sie es auf Wunsch von tailscale.com und meldet den Server mit `tailscale up` an. Den angezeigten Link im Browser öffnen.
+2. **Admin-Konto:** Benutzername und Passwort. Damit meldest du dich in den Apps an.
+3. **Speicherort:** Wo die Dateien der Benutzer liegen, z. B. `/mnt/daten/homelydrive` auf einer großen Festplatte.
+4. **Vorhandene Ordner einbinden**, z. B. `/mnt/anime`. Die Dateien bleiben, wo sie sind, und erscheinen in Homelydrive. Auf Wunsch nur zum Lesen.
+
+Danach zeigt sie die Adressen für die Apps. Dieselbe Einrichtung lässt sich jederzeit wieder starten mit `sudo homelydrive-server setup`. **Update:** Den Installationsbefehl einfach erneut ausführen; Daten und Einstellungen bleiben erhalten.
+
+Ohne Skript geht es auch mit dem Paket aus der Release (`homelydrive-server_x.y.z_amd64.deb` oder `_arm64.deb`):
 
 ```sh
 sudo apt install ./homelydrive-server_x.y.z_amd64.deb
+sudo homelydrive-server setup
 ```
 
 Das Paket richtet den systemd-Dienst `homelydrive.service` ein und startet ihn. Daten liegen in `/var/lib/homelydrive`.
 
 ```sh
-systemctl status homelydrive      # läuft er?
+sudo homelydrive-server status    # Zustand, Adressen, Speicher
+systemctl status homelydrive      # läuft der Dienst?
 journalctl -u homelydrive -f      # Protokoll live
-homelydrive-server gui            # Server-Fenster öffnen
 ```
+
+**Alles im Terminal einstellen.** Was das Server-Fenster kann, geht auch mit Befehlen (immer mit `sudo`, weil die Daten root gehören):
+
+```sh
+sudo homelydrive-server user add mama                        # Benutzer anlegen (fragt nach dem Passwort)
+sudo homelydrive-server storage add /mnt/platte2/homelydrive  # weitere Festplatte als Speicherort
+sudo homelydrive-server mount add Anime /mnt/anime --read-only   # Ordner einbinden, alle dürfen lesen
+sudo homelydrive-server mount members Anime --user erik --user mama:ro   # Zugriff ändern
+sudo homelydrive-server team add Familie                      # geteilte Ablage für alle
+sudo homelydrive-server key add Discord-Bot                   # Zugang für einen Dienst (siehe dienste.md)
+sudo homelydrive-server config set services_lan true          # Einstellungen ändern
+sudo homelydrive-server config list                           # alle Einstellungen
+```
+
+`homelydrive-server help` zeigt alle Befehle. Nach Änderungen an Einstellungen, Speicherorten und Ordnern startet der Dienst von selbst neu.
+
+**Server-Fenster vom eigenen PC aus.** Auch ohne Bildschirm am Server lässt sich das Server-Fenster nutzen, über einen SSH-Tunnel. Auf dem eigenen PC (Windows: PowerShell):
+
+```sh
+ssh -L 8420:127.0.0.1:8420 benutzer@dein-server
+```
+
+Solange diese Verbindung offen ist, im Browser `http://localhost:8420/admin/` öffnen.
+
+**Sicherheit auf einem VPS:**
+
+- Homelydrive selbst ist aus dem Internet nicht erreichbar, nur über Tailscale.
+- SSH dagegen schon. Besser mit SSH-Schlüssel statt Passwort anmelden und die Passwort-Anmeldung für root abschalten (`PermitRootLogin prohibit-password`).
+- Ist Tailscale eingerichtet, geht SSH auch über die Tailscale-Adresse.
+
+### Linux-PC mit Bildschirm
+
+**Debian, Ubuntu, Linux Mint** – mit dem .deb-Paket wie oben; das Server-Fenster öffnet `homelydrive-server gui`.
 
 **Andere Distributionen** – mit dem AppImage:
 
@@ -72,12 +123,16 @@ Das Server-Fenster öffnet sich als eigenes App-Fenster (über Chrome, Chromium 
 ```
 homelydrive-server                     Server im Vordergrund starten
 homelydrive-server gui                 Server-Fenster öffnen
+homelydrive-server setup               Einrichten im Terminal
+homelydrive-server status              Zustand, Adressen, Speicher
 homelydrive-server service install     als Dienst einrichten (Windows-Dienst / systemd)
 homelydrive-server service start|stop|restart|status|uninstall
-homelydrive-server user add NAME [--admin] [--quota-gb N]
-homelydrive-server user passwd NAME
-homelydrive-server user list
-homelydrive-server user delete NAME
+homelydrive-server user list|add NAME [--admin] [--quota-gb N]|passwd NAME|delete NAME
+homelydrive-server storage list|add PFAD|remove PFAD
+homelydrive-server mount list|add NAME PFAD [--read-only] [--user NAME[:ro]]|members NAME --user ...|delete NAME
+homelydrive-server team list|add NAME [--user NAME[:ro]]|members NAME --user ...|delete NAME [--files]
+homelydrive-server key list|add NAME [--read-only]|show NAME|renew NAME|delete NAME
+homelydrive-server config list|get NAME|set NAME WERT
 homelydrive-server --data ORDNER ...   anderer Datenordner
 ```
 

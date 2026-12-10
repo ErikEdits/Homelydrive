@@ -11,7 +11,9 @@ fi
 cat <<'MSG'
 
 Homelydrive Server läuft jetzt als Dienst (homelydrive.service).
-Server-Fenster öffnen:   homelydrive-server gui
+Einrichten im Terminal:  sudo homelydrive-server setup
+Zustand und Adressen:    sudo homelydrive-server status
+Mit Bildschirm:          homelydrive-server gui
 Daten liegen in:         /var/lib/homelydrive
 Erreichbar nur über Tailscale: http://<tailscale-name>:8420
 

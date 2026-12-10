@@ -6,6 +6,7 @@
 # GOOS/GOARCH choose the target (default: this computer). SKIP_WEB=1 reuses an
 # existing web/dist. The Linux PC app needs cgo and libfuse-dev (virtual
 # drive); Windows needs nothing extra (WinFsp is loaded at runtime).
+# SERVER_ONLY=1 builds just the server (e.g. GOARCH=arm64 for a Raspberry Pi).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -31,6 +32,8 @@ mkdir -p "$OUT"
 
 echo "Server  -> $OUT/homelydrive-server$EXT"
 CGO_ENABLED=0 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/homelydrive-server$EXT" ./cmd/homelydrive-server
+
+if [ -n "${SERVER_ONLY:-}" ]; then exit 0; fi
 
 CLIENT_CGO=0
 if [ "$GOOS" = linux ]; then CLIENT_CGO=1; fi

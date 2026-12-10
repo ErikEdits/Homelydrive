@@ -21,7 +21,7 @@ Homelydrive has three parts:
 
 | Part | For | What it does |
 |---|---|---|
-| **Homelydrive Server** | Windows, Linux | The actual cloud. Runs as a background service and stores all files on your disks. Comes with a server window for the setup. |
+| **Homelydrive Server** | Windows, Linux (also Raspberry Pi) | The actual cloud. Runs as a background service and stores all files on your disks. Comes with a server window for the setup. |
 | **Homelydrive PC app** | Windows, Linux | Uploads chosen folders automatically, virtual drive, tray icon, right-click menu. |
 | **Homelydrive Android app** | Android 8+ | Uploads any phone folders right away, browse files, scan documents, share menu. |
 
@@ -86,6 +86,7 @@ Everything connects through **Tailscale**: the server is only reachable inside y
 2. **Install the server** from the [releases](https://github.com/ErikEdits/Homelydrive/releases):
    - Windows: `Homelydrive-Server-Setup-x.y.z.exe`
    - Linux: `homelydrive-server_x.y.z_amd64.deb` (or the AppImage)
+   - Debian server, VPS or Raspberry Pi without a screen: `curl -fsSL https://github.com/ErikEdits/Homelydrive/releases/latest/download/install.sh | sudo sh` – installs and sets everything up in the terminal
 3. Create the first account in the **server window** (it becomes the admin). The window also shows the address, e.g. `http://my-pc:8420`.
 4. **Connect the apps**: install the PC app (`Homelydrive-Setup-x.y.z.exe`, `.deb` or AppImage) or the Android app (`Homelydrive-x.y.z.apk`) and enter the address – or simply open it in a browser.
 
